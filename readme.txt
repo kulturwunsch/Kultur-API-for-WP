@@ -4,8 +4,8 @@ Donate link: https://kulturwunsch.de/spenden/
 Tags: fluent forms, crm, api, events, culture
 Requires at least: 7.0
 Requires PHP: 7.4
-Tested up to: 7.1
-Stable tag: 2.0.0
+Tested up to: 7.2
+Stable tag: 2.1.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Demo URI: https://tastewp.com/new?pre-installed-plugin-slug=fluentform%2Ckultur-api-for-wp&redirect=admin.php%3Fpage%3Dka4wp_settings&ni=true
@@ -77,6 +77,13 @@ For basic usage, have a look at the [plugin's website](https://kulturwunsch.de/)
 7. Enabled Integration inside the forms integrations list
 
 == Changelog ==
+
+= 2.1.0 =
+
+- new: Adding API logs (with settings for retention)
+- new: The partners shortcode can now configures with Elementor and WPBackery page builders
+- change: The partners Grid view now has it's own stylesheets
+- fix: After settings are saved, a message will displayed again
 
 = 2.0.0 =
 

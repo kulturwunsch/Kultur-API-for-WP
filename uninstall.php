@@ -46,6 +46,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 		
 		//define settings
 		$ka4wp_settingOptions = array('ka4wp_plugin_version', 'ka4wp_installation_id', 'ka4wp_api_receive_eventcategories', 'ka4wp_api_receive_eventcategories_recurrence', 'ka4wp_api_keep_deleted_eventcategories', 'ka4wp_api_receive_impartingareas', 'ka4wp_api_receive_impartingareas_recurrence', 'ka4wp_api_keep_deleted_impartingareas', 'ka4wp_api_receive_partners', 'ka4wp_api_receive_partners_recurrence', 'ka4wp_api_keep_deleted_partners', 'ka4wp_prevent_deletion', 'ka4wp_partnerlogo_default', 'ka4wp_crm_type', 'ka4wp_wunsch_events_api_key', 'ka4wp_migration_extra_accounts', 'ka4wp_legacy_cf7_forms');
+		$ka4wp_settingOptions = array_merge($ka4wp_settingOptions, ['ka4wp_log_schema', 'ka4wp_log_enabled', 'ka4wp_log_retention', 'ka4wp_log_bodies', 'ka4wp_log_bodies_until', 'ka4wp_log_error']);
 
 		// Clear up our settings
 		foreach ($ka4wp_settingOptions as $settingName) {
@@ -55,7 +56,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 
 		// drop a custom database table
 		global $wpdb;
-		#$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}ka4wp_logs" );
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}ka4wp_logs" );
 
 		//delete taxonomy terms
 		register_taxonomy('eventcategories', 'ka4wp');
@@ -66,6 +67,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 			{
 				wp_delete_term($category->term_id, 'eventcategories');
 			}
+			wp_clear_scheduled_hook('ka4wp_log_cleanup');
 		}
 		
 		register_taxonomy('impartingareas', 'ka4wp');

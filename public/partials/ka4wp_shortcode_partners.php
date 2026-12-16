@@ -42,32 +42,10 @@ if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
 			
 	if(strtolower($shortcode_options['style']) != 'table') // @phpstan-ignore variable.undefined
 	{
-		// calculate xs Grid
-		try {
-			$ka4wp_grid_xs = 12 / absint($shortcode_options['grid_xs']); // @phpstan-ignore variable.undefined
-		} catch(DivisionByZeroError $e){
-			$ka4wp_grid_xs = 2; // @phpstan-ignore variable.undefined
-		}
-		
-		// calculate sm Grid
-		try {
-			$ka4wp_grid_sm = 12 / absint($shortcode_options['grid_sm']); // @phpstan-ignore variable.undefined
-		} catch(DivisionByZeroError $e){
-			$ka4wp_grid_sm = 3; // @phpstan-ignore variable.undefined
-		}
-		
-		// calculate lg Grid
-		try {
-			$ka4wp_grid_lg = 12 / absint($shortcode_options['grid_lg']); // @phpstan-ignore variable.undefined
-		} catch(DivisionByZeroError $e){
-			$ka4wp_grid_lg = 4; // @phpstan-ignore variable.undefined
-		}
-		
-		// calculate xl Grid
-		try {
-			$ka4wp_grid_xl = 12 / absint($shortcode_options['grid_xl']); // @phpstan-ignore variable.undefined
-		} catch(DivisionByZeroError $e){
-			$ka4wp_grid_xl = 4; // @phpstan-ignore variable.undefined
+		$ka4wp_grid_columns = [];
+		foreach (['xs' => 2, 'sm' => 3, 'lg' => 4, 'xl' => 4] as $breakpoint => $default) {
+			$columns = absint($shortcode_options['grid_' . $breakpoint]); // @phpstan-ignore variable.undefined
+			$ka4wp_grid_columns[$breakpoint] = $columns >= 1 && $columns <= 12 ? $columns : $default;
 		}
 	}
 			
@@ -122,40 +100,40 @@ if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
 <?php
 		} else {
 ?>		
-			<div class="ka4wp-grid-row">
+			<div class="ka4wp-partners-grid" style="--ka4wp-partners-columns-xs: <?php print esc_attr($ka4wp_grid_columns['xs']); ?>; --ka4wp-partners-columns-sm: <?php print esc_attr($ka4wp_grid_columns['sm']); ?>; --ka4wp-partners-columns-lg: <?php print esc_attr($ka4wp_grid_columns['lg']); ?>; --ka4wp-partners-columns-xl: <?php print esc_attr($ka4wp_grid_columns['xl']); ?>;">
 <?php
 			foreach($terms as $term)
 			{
 				$term_meta = get_term_meta($term->term_id);
-				$image_id = $term_meta['logo_image_id'][0] ?: get_option('ka4wp_partnerlogo_default', '0') ?: 0;
+				$image_id = ($term_meta['logo_image_id'][0] ?? '') ?: get_option('ka4wp_partnerlogo_default', '0') ?: 0;
 				$image = wp_get_attachment_image_url($image_id, 'medium');
 ?>
-				<div class="col-xs-<?php print esc_html($ka4wp_grid_xs); ?> col-sm-<?php print esc_html($ka4wp_grid_sm); ?> col-lg-<?php print esc_html($ka4wp_grid_lg); ?> col-xl-<?php print esc_html($ka4wp_grid_xl); // @phpstan-ignore variable.undefined ?> mb-4">
-					<div class="card h-100">
+				<div class="ka4wp-partner-card">
 <?php if(!empty($shortcode_options['view_logo']) && !empty($image)) { ?>
-						<img class="card-img-top" src="<?php print esc_url($image); ?>">
+					<div class="ka4wp-partner-card__logo">
+						<img src="<?php print esc_url($image); ?>" alt="" loading="lazy">
+					</div>
 <?php } ?>
-						<div class="ka4wp-card-body">
+					<div class="ka4wp-partner-card__body">
 <?php if(!empty($term_meta['organisation_holder'][0])) { ?>
-							<span class="fw-bold"><?php print esc_html($term_meta['organisation_holder'][0]); ?></span>
+						<span class="ka4wp-partner-card__organisation"><?php print esc_html($term_meta['organisation_holder'][0]); ?></span>
 <?php } ?>
-							<h4 class="card-title">
-								<?php print esc_html($term->name); ?>
-							</h4>
-							<div class="mb-4">
+						<h4 class="ka4wp-partner-card__title"><?php print esc_html($term->name); ?></h4>
+						<div class="ka4wp-partner-card__details">
 <?php if(!empty($shortcode_options['view_adress']) && !empty($term_meta['street'][0]) && !empty($term_meta['city'][0])) { ?>
-								<span class="fw-bold"><?php esc_html_e('Adress', 'kultur-api-for-wp' ); ?>:</span>
-								<div><?php print esc_html($term_meta['street'][0].' '.$term_meta['streetnumber'][0]); ?></div>
-								<div><?php print esc_html($term_meta['zipcode'][0].' '.$term_meta['city'][0]); ?></div>
+							<div class="ka4wp-partner-card__detail">
+								<strong><?php esc_html_e('Adress', 'kultur-api-for-wp' ); ?>:</strong>
+								<div><?php print esc_html($term_meta['street'][0].' '.($term_meta['streetnumber'][0] ?? '')); ?></div>
+								<div><?php print esc_html(($term_meta['zipcode'][0] ?? '').' '.$term_meta['city'][0]); ?></div>
+							</div>
 <?php }
 if(!empty($shortcode_options['view_phone']) && !empty($term_meta['phonenumber'][0])) { ?>
-								<div><span class="fw-bold"><?php esc_html_e('Phone', 'kultur-api-for-wp' ); ?>:</span> <?php print esc_html($term_meta['phonenumber'][0]); ?></div>
-<?php } ?>
-							</div>
-<?php if(!empty($shortcode_options['view_website']) && !empty($term_meta['website'][0])) { ?>
-							<a href="<?php print esc_url($term_meta['website'][0]); ?>" class="wp-block-button__link wp-element-button" target="_blank"><?php esc_html_e('Open Website', 'kultur-api-for-wp' ); ?></a>
+							<div class="ka4wp-partner-card__detail"><strong><?php esc_html_e('Phone', 'kultur-api-for-wp' ); ?>:</strong> <?php print esc_html($term_meta['phonenumber'][0]); ?></div>
 <?php } ?>
 						</div>
+<?php if(!empty($shortcode_options['view_website']) && !empty($term_meta['website'][0])) { ?>
+						<a href="<?php print esc_url($term_meta['website'][0]); ?>" class="ka4wp-partner-card__link" target="_blank" rel="noopener noreferrer"><?php esc_html_e('Open Website', 'kultur-api-for-wp' ); ?></a>
+<?php } ?>
 					</div>
 				</div>
 <?php

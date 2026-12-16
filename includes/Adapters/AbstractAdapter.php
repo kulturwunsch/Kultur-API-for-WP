@@ -244,6 +244,7 @@ abstract class AbstractAdapter implements AdapterInterface {
 			}
 		}
 
+		\KA4WP\SyncLog::capture_request($this->get_id(), $endpoint_key, $args['body'] ?? null);
 		$response = wp_remote_request($url, $args);
 		if (is_wp_error($response)) {
 			\KA4WP::debug_log(sprintf('%s: %s %s failed: %s', $this->get_id(), $method, $endpoint['path'], $response->get_error_message()));
@@ -273,11 +274,33 @@ abstract class AbstractAdapter implements AdapterInterface {
 	public function test_connection() {
 		foreach ($this->get_endpoints() as $key => $endpoint) {
 			if (($endpoint['type'] ?? '') === 'check') {
-				$result = $this->request($key);
+				$entry = [
+					'endpoint' => $key,
+					'adapter' => $this->get_id(),
+					'method' => strtoupper($endpoint['method'] ?? 'POST'),
+					'source' => 'connection_test',
+					'result' => 'failed',
+				];
+				$start = microtime(true);
+				\KA4WP\SyncLog::begin_request_capture($this->get_id(), $key);
+				try {
+					$result = $this->request($key);
+				} finally {
+					$entry['request_body'] = \KA4WP\SyncLog::end_request_capture();
+				}
+				\KA4WP\SyncLog::capture_response($entry, $result, $start);
+				$entry['result'] = is_wp_error($result) ? 'failed' : 'success';
+				\KA4WP\SyncLog::write($entry);
 				return is_wp_error($result) ? $result : true;
 			}
 		}
 
+		\KA4WP\SyncLog::write([
+			'adapter' => $this->get_id(),
+			'source' => 'connection_test',
+			'result' => 'not_run',
+			'detail' => 'no_check_endpoint',
+		]);
 		return new \WP_Error('ka4wp_no_check_endpoint', __('This adapter has no endpoint to check the connection.', 'kultur-api-for-wp'));
 	}
 }

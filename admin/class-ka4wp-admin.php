@@ -54,6 +54,156 @@ class KA4WP_Admin {
 
 	}
 
+	public function ka4wp_log_install(): void {
+		\KA4WP\SyncLog::install();
+	}
+
+	public function ka4wp_log_schedule(): void {
+		if (get_option('ka4wp_log_bodies', '0') === '1' && (int) get_option('ka4wp_log_bodies_until', 0) <= time()) {
+			update_option('ka4wp_log_bodies', '0');
+		}
+		if (!wp_next_scheduled('ka4wp_log_cleanup')) {
+			$scheduled = wp_schedule_event(time() + HOUR_IN_SECONDS, 'daily', 'ka4wp_log_cleanup', [], true);
+			if (is_wp_error($scheduled) || $scheduled === false) {
+				\KA4WP\SyncLog::report_failure();
+			}
+		}
+	}
+
+	public function ka4wp_log_cleanup(): void {
+		\KA4WP\SyncLog::cleanup();
+	}
+
+	public function ka4wp_log_body_setting_added($option, $value): void {
+		$this->ka4wp_log_body_setting_changed('', $value);
+	}
+
+	public function ka4wp_log_body_setting_changed($oldValue, $newValue): void {
+		update_option('ka4wp_log_bodies_until', $newValue === '1' ? time() + HOUR_IN_SECONDS : 0, false);
+	}
+
+	public function ka4wp_log_retention_validate($value): int {
+		$days = filter_var($value, FILTER_VALIDATE_INT);
+		if ($days === false || $days < 1 || $days > 365) {
+			add_settings_error('ka4wp_log_retention', 'invalid_retention', __('Retention must be between 1 and 365 days.', 'kultur-api-for-wp'));
+			return \KA4WP\SyncLog::retention();
+		}
+		return $days;
+	}
+
+	public function ka4wp_log_render_flag(array $args): void {
+		$name = $args['name'];
+		$value = get_option($name, '0');
+		if ($name === 'ka4wp_log_bodies' && (int) get_option('ka4wp_log_bodies_until', 0) <= time()) {
+			$value = '0';
+		}
+		echo '<input type="hidden" name="' . esc_attr($name) . '" value="0">';
+		echo '<input type="checkbox" id="' . esc_attr($name) . '" name="' . esc_attr($name) . '" value="1" ' . checked('1', $value, false) . '>';
+		if ($name === 'ka4wp_log_bodies') {
+			echo '<p class="description">' . esc_html__('Requires WP_DEBUG. Expires after one hour. Bodies are redacted and may still contain sensitive information.', 'kultur-api-for-wp') . '</p>';
+		}
+	}
+
+	public function ka4wp_log_render_retention(): void {
+		echo '<input type="number" id="ka4wp_log_retention" name="ka4wp_log_retention" min="1" max="365" value="' . esc_attr((string) \KA4WP\SyncLog::retention()) . '">';
+		echo '<p class="description">' . esc_html__('Days (1–365). Shortening the period also applies to existing entries. Bodies are removed after at most seven days.', 'kultur-api-for-wp') . '</p>';
+	}
+
+	public function ka4wp_clear_log(): void {
+		if (!current_user_can('manage_options')) {
+			wp_die(esc_html__('You are not allowed to clear the log.', 'kultur-api-for-wp'));
+		}
+		check_admin_referer('ka4wp_clear_log');
+		global $wpdb;
+		if ($wpdb->query("DELETE FROM {$wpdb->prefix}ka4wp_logs") === false) {
+			\KA4WP\SyncLog::report_failure();
+			$result = 'error';
+		} else {
+			delete_option('ka4wp_log_error');
+			$result = 'success';
+		}
+		set_transient('ka4wp_clear_log_result_' . get_current_user_id(), $result, MINUTE_IN_SECONDS);
+		wp_safe_redirect(admin_url('admin.php?page=ka4wp_settings&tab=logging'));
+		exit;
+	}
+
+	public function ka4wp_render_log(): void {
+		if (!current_user_can('manage_options')) {
+			return;
+		}
+		$noticeKey = 'ka4wp_clear_log_result_' . get_current_user_id();
+		$result = get_transient($noticeKey);
+		delete_transient($noticeKey);
+		if ($result === 'success') {
+			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('The synchronization log was cleared.', 'kultur-api-for-wp') . '</p></div>';
+		} elseif ($result === 'error') {
+			echo '<div class="notice notice-error is-dismissible"><p>' . esc_html__('The synchronization log could not be cleared.', 'kultur-api-for-wp') . '</p></div>';
+		}
+		if (get_option('ka4wp_log_error') === '1') {
+			echo '<div class="notice notice-error"><p>' . esc_html__('Synchronization logging or cleanup failed. Check the server error log.', 'kultur-api-for-wp') . '</p></div>';
+		}
+		echo '<h2>' . esc_html__('Synchronization log', 'kultur-api-for-wp') . '</h2>';
+		if (get_option('ka4wp_log_schema') !== '1') {
+			echo '<p>' . esc_html__('The log database is not available.', 'kultur-api-for-wp') . '</p>';
+			return;
+		}
+		\KA4WP\SyncLog::cleanup();
+		global $wpdb;
+		$rows = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}ka4wp_logs ORDER BY id DESC LIMIT 100", ARRAY_A);
+		if ($rows === null || $wpdb->last_error !== '') {
+			\KA4WP\SyncLog::report_failure();
+			echo '<p>' . esc_html__('The log could not be read.', 'kultur-api-for-wp') . '</p>';
+			return;
+		}
+		echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+		echo '<input type="hidden" name="action" value="ka4wp_clear_log">';
+		wp_nonce_field('ka4wp_clear_log');
+		submit_button(__('Clear log', 'kultur-api-for-wp'), 'secondary', 'submit', false);
+		echo '</form>';
+		echo '<p>' . esc_html__('The latest 100 entries are shown. Times are UTC.', 'kultur-api-for-wp') . '</p>';
+		echo '<table class="widefat striped"><thead><tr>';
+		$labels = [__('Time (UTC)', 'kultur-api-for-wp'), __('Adapter / endpoint', 'kultur-api-for-wp'), __('Source', 'kultur-api-for-wp'), __('HTTP / duration', 'kultur-api-for-wp'), __('Result', 'kultur-api-for-wp'), __('Details', 'kultur-api-for-wp')];
+		foreach ($labels as $label) {
+			echo '<th>' . esc_html($label) . '</th>';
+		}
+		echo '</tr></thead><tbody>';
+		$results = [
+			'success' => __('Successful', 'kultur-api-for-wp'),
+			'partial' => __('Partially failed', 'kultur-api-for-wp'),
+			'failed' => __('Failed', 'kultur-api-for-wp'),
+			'not_run' => __('Not executed', 'kultur-api-for-wp'),
+		];
+		$sources = [
+			'cron' => __('Cron', 'kultur-api-for-wp'),
+			'other' => __('Other', 'kultur-api-for-wp'),
+			'connection_test' => __('Connection test', 'kultur-api-for-wp'),
+		];
+		$details = [
+			'disabled' => __('Synchronization disabled', 'kultur-api-for-wp'),
+			'no_adapter' => __('No active adapter', 'kultur-api-for-wp'),
+			'request_error' => __('Request failed', 'kultur-api-for-wp'),
+			'http_error' => __('HTTP error', 'kultur-api-for-wp'),
+			'ka4wp_not_configured' => __('Credentials not configured', 'kultur-api-for-wp'),
+			'ka4wp_unknown_endpoint' => __('Unknown endpoint', 'kultur-api-for-wp'),
+			'empty_or_invalid_response' => __('Empty or invalid response', 'kultur-api-for-wp'),
+			'no_check_endpoint' => __('No connection-test endpoint', 'kultur-api-for-wp'),
+		];
+		foreach ($rows as $row) {
+			echo '<tr><td>' . esc_html($row['created_at']) . '</td>';
+			echo '<td>' . esc_html($row['adapter'] . ' / ' . $row['method'] . ' ' . $row['endpoint']) . '</td>';
+			echo '<td>' . esc_html($sources[$row['source']] ?? $row['source']) . '</td>';
+			echo '<td>' . esc_html(($row['http_status'] ?? '—') . ' / ' . ($row['duration_ms'] === null ? '—' : $row['duration_ms'] . ' ms')) . '</td>';
+			echo '<td>' . esc_html($results[$row['result']] ?? $row['result']) . '</td><td>' . esc_html($details[$row['detail']] ?? $row['detail']);
+			foreach (['request_body' => __('Request body', 'kultur-api-for-wp'), 'response_body' => __('Response body', 'kultur-api-for-wp')] as $key => $label) {
+				if ($row[$key] !== null) {
+					echo '<details><summary>' . esc_html($label) . '</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">' . esc_html($row[$key]) . '</pre></details>';
+				}
+			}
+			echo '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+
 	/**
 	 * Register the stylesheets for the admin area.
 	 *
@@ -381,31 +531,54 @@ class KA4WP_Admin {
 	}
 	
 	/**
-	 * Load data from the active CRM adapter if the sync of the given setting is enabled
+	 * Run and record a synchronization when its setting is enabled.
 	 *
 	 * @since    2.0.0
 	 * @param string $optionName Name of the enable setting
 	 * @param string $endpointKey Adapter endpoint to load
 	 *
-	 * @return array<mixed>|null Response body or null if disabled or failed
+	 * @param string $taxonomy Target taxonomy.
+	 * @return void
 	 */
-	private function ka4wp_load_from_adapter(string $optionName, string $endpointKey): ?array {
-		
-		if(empty(get_option($optionName, ''))) {
-			return null;
+	private function ka4wp_sync(string $optionName, string $endpointKey, string $taxonomy): void {
+		$entry = [
+			'endpoint' => $endpointKey,
+			'adapter' => '',
+			'method' => '',
+			'source' => function_exists('wp_doing_cron') && wp_doing_cron() ? 'cron' : 'other',
+			'result' => 'not_run',
+		];
+		if (empty(get_option($optionName, ''))) {
+			$entry['detail'] = 'disabled';
+			\KA4WP\SyncLog::write($entry);
+			return;
 		}
-		
 		$adapter = \KA4WP\Adapters\AdapterRegistry::instance()->get_active();
-		if(!$adapter) {
-			return null;
+		if (!$adapter) {
+			$entry['detail'] = 'no_adapter';
+			\KA4WP\SyncLog::write($entry);
+			return;
 		}
-		
-		$response = $adapter->request($endpointKey);
-		if(is_wp_error($response) || empty($response['body']) || !is_array($response['body'])) {
-			return null;
+		$entry['adapter'] = $adapter->get_id();
+		$endpoint = $adapter->get_endpoints()[$endpointKey] ?? [];
+		$entry['method'] = strtoupper($endpoint['method'] ?? 'POST');
+		$start = microtime(true);
+		\KA4WP\SyncLog::begin_request_capture($adapter->get_id(), $endpointKey);
+		try {
+			$response = $adapter->request($endpointKey);
+		} finally {
+			$entry['request_body'] = \KA4WP\SyncLog::end_request_capture();
 		}
-		
-		return $response['body'];
+		\KA4WP\SyncLog::capture_response($entry, $response, $start);
+		if (is_wp_error($response)) {
+			$entry['result'] = 'failed';
+		} elseif (empty($response['body']) || !is_array($response['body'])) {
+			$entry['result'] = 'not_run';
+			$entry['detail'] = 'empty_or_invalid_response';
+		} else {
+			$entry['result'] = $this->ka4wp_process_sync($taxonomy, $response['body']);
+		}
+		\KA4WP\SyncLog::write($entry);
 	}
 	
 	/**
@@ -417,10 +590,7 @@ class KA4WP_Admin {
 	 */
 	public function ka4wp_api_request_update_eventcategories() {
 		
-		$body = $this->ka4wp_load_from_adapter('ka4wp_api_receive_eventcategories', 'load_eventcategories');
-		if($body !== null) {
-			self::ka4wp_api_response_update_eventcategories($body);
-		}
+		$this->ka4wp_sync('ka4wp_api_receive_eventcategories', 'load_eventcategories', 'eventcategories');
 	}
 	
 	/**
@@ -432,10 +602,7 @@ class KA4WP_Admin {
 	 */
 	public function ka4wp_api_request_update_impartingareas() {
 		
-		$body = $this->ka4wp_load_from_adapter('ka4wp_api_receive_impartingareas', 'load_impartingareas');
-		if($body !== null) {
-			self::ka4wp_api_response_update_impartingareas($body);
-		}
+		$this->ka4wp_sync('ka4wp_api_receive_impartingareas', 'load_impartingareas', 'impartingareas');
 	}
 	
 	/**
@@ -447,10 +614,84 @@ class KA4WP_Admin {
 	 */
 	public function ka4wp_api_request_update_partners() {
 		
-		$body = $this->ka4wp_load_from_adapter('ka4wp_api_receive_partners', 'load_partners');
-		if($body !== null) {
-			self::ka4wp_api_response_update_partners($body);
+		$this->ka4wp_sync('ka4wp_api_receive_partners', 'load_partners', 'partners');
+	}
+	
+	/**
+	 * Process a response and report partial failures without recording personal data.
+	 */
+	private function ka4wp_process_sync(string $taxonomy, array $records): string {
+		$nameKey = $taxonomy === 'partners' ? 'organizationname' : 'name';
+		$fields = $taxonomy === 'partners'
+			? ['organizer' => 0, 'socialpartner' => 0, 'otherpartner' => 0, 'organisation_holder' => '', 'street' => '', 'streetnumber' => '', 'zipcode' => '', 'city' => '', 'district' => '', 'phonenumber' => '', 'website' => '']
+			: ['enabled' => 1];
+		if ($taxonomy === 'eventcategories') {
+			$fields['shortcut'] = '';
 		}
+		$success = 0;
+		$failed = 0;
+		foreach ($records as $record) {
+			if (!is_array($record) || empty($record['id']) || empty($record[$nameKey])) {
+				$failed++;
+				continue;
+			}
+			$terms = get_terms([
+				'taxonomy' => $taxonomy,
+				'hide_empty' => false,
+				'meta_query' => [
+					['key' => 'api_managed', 'value' => 1, 'compare' => '='],
+					['key' => 'external_id', 'value' => sanitize_text_field($record['id']), 'compare' => '='],
+					'relation' => 'AND',
+				],
+			]);
+			if (is_wp_error($terms)) {
+				$failed++;
+				continue;
+			}
+			$termArgs = ['name' => sanitize_text_field($record[$nameKey])];
+			if ($taxonomy !== 'partners') {
+				$termArgs['description'] = sanitize_text_field($record['description'] ?? '');
+			}
+			$ok = true;
+			if (empty($terms)) {
+				$args = $taxonomy === 'partners' ? [] : ['description' => $termArgs['description']];
+				$term = wp_insert_term($termArgs['name'], $taxonomy, $args);
+				if (is_wp_error($term)) {
+					$failed++;
+					continue;
+				}
+				$ids = [$term['term_id']];
+				$fieldsForRecord = ['api_managed' => 1, 'external_id' => $record['id']] + $fields;
+			} else {
+				$ids = [];
+				$fieldsForRecord = $fields;
+				foreach ($terms as $term) {
+					$ids[] = $term->term_id;
+					if (is_wp_error(wp_update_term($term->term_id, $taxonomy, $termArgs))) {
+						$ok = false;
+					}
+				}
+			}
+			$fieldsForRecord['timestamp'] = current_time('U');
+			foreach ($ids as $id) {
+				foreach ($fieldsForRecord as $key => $default) {
+					$value = sanitize_text_field(in_array($key, ['api_managed', 'external_id'], true) ? $default : ($record[$key] ?? $default));
+					if (update_term_meta($id, $key, $value) === false
+						&& (!metadata_exists('term', $id, $key) || (string) get_term_meta($id, $key, true) !== (string) $value)) {
+						$ok = false;
+					}
+				}
+			}
+			if ($ok) {
+				$success++;
+			} else {
+				$failed++;
+			}
+		}
+		if (!$failed && !$this->ka4wp_cleanup_response_taxonomies($taxonomy, $records)) {
+			$failed++;
+		}
+		return $failed ? ($success ? 'partial' : 'failed') : 'success';
 	}
 		/**
 	 * Saves the API response eventcategories in taxonomy database
@@ -461,56 +702,7 @@ class KA4WP_Admin {
 	 * @return void
 	 */
 	public function ka4wp_api_response_update_eventcategories(array $categories): void {
-		
-		foreach($categories as $category)
-		{
-			if(empty($category['id']) || empty($category['name']))
-			{
-				continue;
-			}
-			
-			$terms = get_terms(array(
-				'taxonomy' => 'eventcategories',
-				'hide_empty' => false,
-				'meta_query' => array(
-					array(
-						'key'       => 'api_managed',
-						'value'     => 1,
-						'compare'   => '='
-					),
-					array(
-						'key'       => 'external_id',
-						'value'     => sanitize_text_field($category['id']),
-						'compare'   => '='
-					),
-					'relation' => 'AND',
-				)
-			));
-			
-			if(!empty($terms))
-			{
-				foreach($terms as $term)
-				{
-					wp_update_term($term->term_id, 'eventcategories', array('name' => sanitize_text_field($category['name']), 'description'=> sanitize_text_field($category['description'] ?? '')));
-					update_term_meta($term->term_id, 'enabled', sanitize_text_field($category['enabled'] ?? 1));
-					update_term_meta($term->term_id, 'timestamp', sanitize_text_field($category['timestamp'] ?? current_time('U')));
-					update_term_meta($term->term_id, 'shortcut', sanitize_text_field($category['shortcut'] ?? ''));
-				}
-			} else {
-				$term = wp_insert_term(sanitize_text_field($category['name']), 'eventcategories', array('description'=> sanitize_text_field($category['description'] ?? '')));
-				if(!is_wp_error($term))
-				{
-					add_term_meta($term['term_id'], 'api_managed', 1);
-					add_term_meta($term['term_id'], 'enabled', sanitize_text_field($category['enabled'] ?? 1));
-					add_term_meta($term['term_id'], 'timestamp', sanitize_text_field($category['timestamp'] ?? current_time('U')));
-					add_term_meta($term['term_id'], 'shortcut', sanitize_text_field($category['shortcut'] ?? ''));
-					add_term_meta($term['term_id'], 'external_id', sanitize_text_field($category['id']));
-				}
-			}
-		}
-		
-		//cleanup deleted entries
-		$this->ka4wp_cleanup_response_taxonomies('eventcategories', $categories);
+		$this->ka4wp_process_sync('eventcategories', $categories);
 	}
 	
 	/**
@@ -522,54 +714,7 @@ class KA4WP_Admin {
 	 * @return void
 	 */
 	public function ka4wp_api_response_update_impartingareas(array $areas): void {
-		
-		foreach($areas as $area)
-		{
-			if(empty($area['id']) || empty($area['name']))
-			{
-				continue;
-			}
-			
-			$terms = get_terms(array(
-				'taxonomy' => 'impartingareas',
-				'hide_empty' => false,
-				'meta_query' => array(
-					array(
-						'key'       => 'api_managed',
-						'value'     => 1,
-						'compare'   => '='
-					),
-					array(
-						'key'       => 'external_id',
-						'value'     => sanitize_text_field($area['id']),
-						'compare'   => '='
-					),
-					'relation' => 'AND',
-				)
-			));
-			
-			if(!empty($terms))
-			{
-				foreach($terms as $term)
-				{
-					wp_update_term($term->term_id, 'impartingareas', array('name' => sanitize_text_field($area['name']), 'description'=> sanitize_text_field($area['description'] ?? '')));
-					update_term_meta($term->term_id, 'enabled', sanitize_text_field($area['enabled'] ?? 1));
-					update_term_meta($term->term_id, 'timestamp', sanitize_text_field($area['timestamp'] ?? current_time('U')));
-				}
-			} else {
-				$term = wp_insert_term(sanitize_text_field($area['name']), 'impartingareas', array('description'=> sanitize_text_field($area['description'] ?? '')));
-				if(!is_wp_error($term))
-				{
-					add_term_meta($term['term_id'], 'api_managed', 1);
-					add_term_meta($term['term_id'], 'enabled', sanitize_text_field($area['enabled'] ?? 1));
-					add_term_meta($term['term_id'], 'timestamp', sanitize_text_field($area['timestamp'] ?? current_time('U')));
-					add_term_meta($term['term_id'], 'external_id', sanitize_text_field($area['id']));
-				}
-			}
-		}
-		
-		//cleanup deleted entries
-		$this->ka4wp_cleanup_response_taxonomies('impartingareas', $areas);
+		$this->ka4wp_process_sync('impartingareas', $areas);
 	}
 	
 	/**
@@ -581,76 +726,7 @@ class KA4WP_Admin {
 	 * @return void
 	 */
 	public function ka4wp_api_response_update_partners(array $partners): void {
-		
-		foreach($partners as $partner)
-		{
-			if(empty($partner['id']) || empty($partner['organizationname']))
-			{
-				continue;
-			}
-			
-			$terms = get_terms(array(
-				'taxonomy' => 'partners',
-				'hide_empty' => false,
-				'meta_query' => array(
-					array(
-						'key'       => 'api_managed',
-						'value'     => 1,
-						'compare'   => '='
-					),
-					array(
-						'key'       => 'external_id',
-						'value'     => sanitize_text_field($partner['id']),
-						'compare'   => '='
-					),
-					'relation' => 'AND',
-				)
-			));
-			
-			if(!empty($terms))
-			{
-				foreach($terms as $term)
-				{
-					wp_update_term($term->term_id, 'partners', array(
-							'name' => sanitize_text_field($partner['organizationname']),
-						));
-					update_term_meta($term->term_id, 'timestamp', sanitize_text_field($partner['timestamp'] ?? current_time('U')));
-					update_term_meta($term->term_id, 'organizer', sanitize_text_field($partner['organizer'] ?? 0));
-					update_term_meta($term->term_id, 'socialpartner', sanitize_text_field($partner['socialpartner'] ?? 0));
-					update_term_meta($term->term_id, 'otherpartner', sanitize_text_field($partner['otherpartner'] ?? 0));
-					update_term_meta($term->term_id, 'organisation_holder', sanitize_text_field($partner['organisation_holder'] ?? ''));
-					update_term_meta($term->term_id, 'street', sanitize_text_field($partner['street'] ?? ''));
-					update_term_meta($term->term_id, 'streetnumber', sanitize_text_field($partner['streetnumber'] ?? ''));
-					update_term_meta($term->term_id, 'zipcode', sanitize_text_field($partner['zipcode'] ?? ''));
-					update_term_meta($term->term_id, 'city', sanitize_text_field($partner['city'] ?? ''));
-					update_term_meta($term->term_id, 'district', sanitize_text_field($partner['district'] ?? ''));
-					update_term_meta($term->term_id, 'phonenumber', sanitize_text_field($partner['phonenumber'] ?? ''));
-					update_term_meta($term->term_id, 'website', sanitize_text_field($partner['website'] ?? ''));
-				}
-			} else {
-				$term = wp_insert_term(sanitize_text_field($partner['organizationname']), 'partners', array());
-				if(!is_wp_error($term))
-				{
-					add_term_meta($term['term_id'], 'api_managed', 1);
-					add_term_meta($term['term_id'], 'timestamp', sanitize_text_field($partner['timestamp'] ?? current_time('U')));
-					add_term_meta($term['term_id'], 'external_id', sanitize_text_field($partner['id']));
-					add_term_meta($term['term_id'], 'organizer', sanitize_text_field($partner['organizer'] ?? 0));
-					add_term_meta($term['term_id'], 'socialpartner', sanitize_text_field($partner['socialpartner'] ?? 0));
-					add_term_meta($term['term_id'], 'otherpartner', sanitize_text_field($partner['otherpartner'] ?? 0));
-					add_term_meta($term['term_id'], 'organisation_holder', sanitize_text_field($partner['organisation_holder'] ?? ''));
-					add_term_meta($term['term_id'], 'street', sanitize_text_field($partner['street'] ?? ''));
-					add_term_meta($term['term_id'], 'streetnumber', sanitize_text_field($partner['streetnumber'] ?? ''));
-					add_term_meta($term['term_id'], 'zipcode', sanitize_text_field($partner['zipcode'] ?? ''));
-					add_term_meta($term['term_id'], 'city', sanitize_text_field($partner['city'] ?? ''));
-					add_term_meta($term['term_id'], 'district', sanitize_text_field($partner['district'] ?? ''));
-					add_term_meta($term['term_id'], 'phonenumber', sanitize_text_field($partner['phonenumber'] ?? ''));
-					add_term_meta($term['term_id'], 'website', sanitize_text_field($partner['website'] ?? ''));
-				}
-			}
-		}
-		
-		//cleanup deleted entries
-		$this->ka4wp_cleanup_response_taxonomies('partners', $partners);
+		$this->ka4wp_process_sync('partners', $partners);
 	}
 	
 	/**
@@ -660,9 +736,9 @@ class KA4WP_Admin {
 	 * @param string $taxonomy The taxonomy to clean up
 	 * @param array<string, string|int> $data The data received from the api call
 	 *
-	 * @return void
+	 * @return bool Whether cleanup completed without errors.
 	 */
-	private function ka4wp_cleanup_response_taxonomies(string $taxonomy, array $data): void
+	private function ka4wp_cleanup_response_taxonomies(string $taxonomy, array $data): bool
 	{
 		$terms = get_terms(array(
 				'taxonomy' => $taxonomy,
@@ -676,6 +752,10 @@ class KA4WP_Admin {
 				)
 			));
 			
+		if (is_wp_error($terms)) {
+			return false;
+		}
+		$ok = true;
 		$keepDeletedEntries = get_option('ka4wp_api_keep_deleted_'.$taxonomy, '0') ?? '0';
 		
 		if(!empty($terms) && (count(array_filter(array_column($data, 'id'))) > 0 || empty($data)))
@@ -686,14 +766,23 @@ class KA4WP_Admin {
 				{
 					if($keepDeletedEntries != '1')
 					{
-						wp_delete_term($term->term_id, $taxonomy);
+						$deleted = wp_delete_term($term->term_id, $taxonomy);
+						if (is_wp_error($deleted) || !$deleted) {
+							$ok = false;
+						}
 					} else {
-						update_term_meta($term->term_id, 'api_managed', 0);
-						delete_term_meta($term->term_id, 'external_id');
+						if (update_term_meta($term->term_id, 'api_managed', 0) === false
+							&& (string) get_term_meta($term->term_id, 'api_managed', true) !== '0') {
+							$ok = false;
+						}
+						if (!delete_term_meta($term->term_id, 'external_id') && get_term_meta($term->term_id, 'external_id', true) !== '') {
+							$ok = false;
+						}
 					}
 				}
 			}
 		}
+		return $ok;
 	}
 	
 	/**
@@ -1131,6 +1220,9 @@ class KA4WP_Admin {
 	 * @return void
 	 */
 	public function ka4wp_register_settings() {
+		register_setting('ka4wp_settings_logging', 'ka4wp_log_enabled', ['default' => '0', 'type' => 'string', 'sanitize_callback' => [$this, 'ka4wp_settings_validate_flag']]);
+		register_setting('ka4wp_settings_logging', 'ka4wp_log_bodies', ['default' => '0', 'type' => 'string', 'sanitize_callback' => [$this, 'ka4wp_settings_validate_flag']]);
+		register_setting('ka4wp_settings_logging', 'ka4wp_log_retention', ['default' => 30, 'type' => 'integer', 'sanitize_callback' => [$this, 'ka4wp_log_retention_validate']]);
 		
 		register_setting('ka4wp_settings_integrations', 'ka4wp_crm_type', ['default' => \KA4WP\Adapters\AdapterRegistry::DEFAULT_ADAPTER, 'type' => 'string', 'sanitize_callback' => [$this, 'ka4wp_settings_validate_crm_type']]);
 		
@@ -1296,6 +1388,9 @@ class KA4WP_Admin {
 				function(){ esc_html_e('Global settings around the topic of logging.','kultur-api-for-wp'); },
 				'ka4wp_settings_logging'
 			);
+		add_settings_field('ka4wp_log_enabled', __('Enable synchronization logging', 'kultur-api-for-wp'), [$this, 'ka4wp_log_render_flag'], 'ka4wp_settings_logging', 'ka4wp_settings_section_logging', ['name' => 'ka4wp_log_enabled', 'label_for' => 'ka4wp_log_enabled']);
+		add_settings_field('ka4wp_log_retention', __('Retention in days', 'kultur-api-for-wp'), [$this, 'ka4wp_log_render_retention'], 'ka4wp_settings_logging', 'ka4wp_settings_section_logging', ['label_for' => 'ka4wp_log_retention']);
+		add_settings_field('ka4wp_log_bodies', __('Temporarily log redacted bodies', 'kultur-api-for-wp'), [$this, 'ka4wp_log_render_flag'], 'ka4wp_settings_logging', 'ka4wp_settings_section_logging', ['name' => 'ka4wp_log_bodies', 'label_for' => 'ka4wp_log_bodies']);
 		
 		//miscellaneous settings group
 		add_settings_section(
