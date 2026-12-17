@@ -32,6 +32,7 @@ class KA4WP_Deactivator {
 	 * @return void
 	 */
 	public static function deactivate() {
+		wp_clear_scheduled_hook('ka4wp_log_cleanup');
 				
 		// unscheduled load event categories		
 		if(wp_next_scheduled('ka4wp_cron_api_update_eventcategories'))

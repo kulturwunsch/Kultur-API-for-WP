@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
 ?>
 <div class="wrap">
 	<h1><?php echo esc_html(get_admin_page_title()); ?></h1>
-	<?php settings_errors('ka4wp_settings'); ?>
+	<?php settings_errors(); ?>
 	<nav class="nav-tab-wrapper">
 		<a href="<?php echo esc_url(admin_url('admin.php?page=ka4wp_settings')); ?>" class="nav-tab <?php if($tab===null):?>nav-tab-active<?php endif; ?>"><?php esc_html_e('Default', 'kultur-api-for-wp' ); ?></a>
 		<a href="<?php echo esc_url(admin_url('admin.php?page=ka4wp_settings&tab=integrations')); ?>" class="nav-tab <?php if($tab==='integrations'):?>nav-tab-active<?php endif; ?>"><?php esc_html_e('Integrations', 'kultur-api-for-wp' ); ?></a>
@@ -50,4 +50,5 @@ if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
 			endswitch; submit_button(); ?>
 		</div>
 	</form>
+	<?php if ($tab === 'logging') { $this->ka4wp_render_log(); } ?>
 </div>

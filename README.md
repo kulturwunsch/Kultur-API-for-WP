@@ -177,18 +177,24 @@ The table show you the options how to configure the shortcode:
 
 | Datafield      | Default value     | Possible values                               | Description                                                 |
 |----------------|-------------------|-----------------------------------------------|-------------------------------------------------------------|
-| `partnertype`  | \* (All partners) | `organizer`, `socialpartner`, `otherpartners` | Which type of partner should queried from the database      |
+| `partnertype`  | \* (All partners) | `organizer`, `socialpartner`, `otherpartner` | Which type of partner should queried from the database      |
 | `style`        | grid              | `grid` or `table`                             | Which design should used (table oder flexible grid)         |
 | `view_logo`    | 1                 | 1 or 0                                        | If the partner logo should displayed                        |
 | `view_phone`   | 1                 | 1 or 0                                        | If the partners phone number should displayed               |
 | `view_adress`  | 1                 | 1 or 0                                        | If the partners postal adress should displayed              |
 | `view_website` | 1                 | 1 or 0                                        | If a button to visit the partners website should displayed  |
-| `grid_xs`      | 2                 | Number between 0 and 12                       | How much objects should displayed in a xs grid per row      |
-| `grid_sm`      | 3                 | Number between 0 and 12                       | How much objects should displayed in a sm grid per row      |
-| `grid_lg`      | 4                 | Number between 0 and 12                       | How much objects should displayed in a lg grid per row      |
-| `grid_xl`      | 4                 | Number between 0 and 12                       | How much objects should displayed in a xl grid per row      |
+| `grid_xs`      | 2                 | Number between 1 and 12                       | Partners per row below 576px                                |
+| `grid_sm`      | 3                 | Number between 1 and 12                       | Partners per row from 576px                                 |
+| `grid_lg`      | 4                 | Number between 1 and 12                       | Partners per row from 992px                                 |
+| `grid_xl`      | 4                 | Number between 1 and 12                       | Partners per row from 1200px                                |
 
+The grid has its own `ka4wp-partners-grid` and `ka4wp-partner-card` CSS classes and does not require the theme to provide grid or card styles. Out-of-range column counts use the respective defaults.
 
+#### Elementor and WPBakery
+
+When Elementor or WPBakery is active, add the **Kultur-API Partners** widget or element in the respective editor. Both use the same partner output as the shortcode. Choose one or more partner types (leave the selection empty for all), grid or table, visible fields, and the number of grid columns at each breakpoint. These are viewport breakpoints, independent of Elementor's responsive breakpoint settings.
+
+The integrations are optional; the existing shortcode works without either builder. Elementor renders the widget on the server, including in its editor preview. WPBakery uses the `[ka4wp_partners_builder]` shortcode for its element; that shortcode remains available if WPBakery is later deactivated.
 ### Cron jobs
 
 Cron jobs can be generated in this plugin. Cron jobs are executed cyclically, depending on the system settings, and carry out actions. All cron jobs must be implemented in such a way that they are terminated and deleted when the plugin is deactivated or uninstalled. In addition, a check must be carried out when reactivating the plugin in order to reschedule any existing cron jobs.
@@ -223,6 +229,18 @@ Available hooks:
 | `ka4wp/fluentforms_payload` | filter | Change the data sent from Fluent Forms |
 | `ka4wp/adapter_response` | action | Runs after the CRM answered |
 
+### Synchronization log
+
+The **Logging** settings tab provides an opt-in log of background synchronizations and connection tests. It records the adapter, endpoint key, source, HTTP status, request duration and processing result separately. Form submissions are excluded. Empty responses are not processed, matching the existing synchronization behavior; a partially failed synchronization does not remove missing taxonomy terms.
+
+Administrators can disable logging, choose retention from 1 to 365 days (default: 30), and delete the log. Disabling logging does not delete existing entries. Retention also applies to existing entries after the setting is shortened. Cleanup runs daily and when viewing the log, independently of whether logging is enabled; WP-Cron may run late on low-traffic sites. The latest 100 entries are displayed; cleanup limits storage to 1,000 entries.
+
+Synchronization outcomes are recorded for any active adapter implementing `AdapterInterface`. Connection tests and request-body capture are supported by the shared `AbstractAdapter`; adapters implementing the interface directly must provide their own equivalent instrumentation.
+
+When `WP_DEBUG` is true, administrators may additionally enable redacted request and response bodies for one hour. This does not change the API environment. Debug bodies expire after at most seven days, or the shorter configured retention period. Only explicitly recognized boolean flags are retained, all other fields and keys are redacted; unsupported formats are omitted. Bodies are limited to 16 KiB, and truncation is indicated. Headers, query strings, credentials, raw errors and form submissions are never included in this log. Even redacted bodies can be sensitive and should be handled accordingly.
+
+The table is private to the WordPress database and accessible through the plugin settings only to users with `manage_options`. A database or cleanup failure is reported in the server error log and as an administrator notice without blocking synchronization. On uninstall, the log follows the existing option to retain plugin data.
+
 ### Updates and migrations
 
 Data migrations live in `KA4WP\Migration\Migrator` as versioned, repeatable steps. Never delete legacy data in a step; add a new step for each breaking change.
@@ -241,11 +259,7 @@ The tests cover the versioned migration, adapter registry and HTTP request clien
 
 #### Debug logs
 
-If you want to track and check errors during development, a debug log can be helpful. This plugin includes a function for creating debug logs.
-
-```
-wp_get_development_mode(), ['plugin', 'all']
-```
+The existing plugin debug logger writes to PHP's error log when the WordPress development mode is `plugin` or `all`, or when both `WP_DEBUG` and `WP_DEBUG_LOG` are enabled. It is separate from the synchronization log above.
 
 ### Documentation
 

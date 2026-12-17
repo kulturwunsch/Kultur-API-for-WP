@@ -16,7 +16,7 @@
  * Plugin Name:       Kultur-API for WP
  * Plugin URI:        https://github.com/kulturwunsch/Kultur-API-for-WP
  * Description:       Kultur-API for WP is an extension to digitize the entire process of a cultural impart organization.
- * Version:           2.0.0
+ * Version:           2.1.0
  * Requires at least: 7.0
  * Requires PHP:      7.4
  * Author:            Kulturwunsch Wolfenbüttel e. V.
@@ -37,7 +37,7 @@ if ( ! defined( 'WPINC' ) ) {
  * Start at version 1.0.0 and use SemVer - https://semver.org
  * Rename this for your plugin and update it as you release new versions.
  */
-define( 'KA4WP_VERSION', '2.0.0' );
+define( 'KA4WP_VERSION', '2.1.0' );
 
 /**
  * The code that runs during plugin activation.

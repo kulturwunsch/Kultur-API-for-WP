@@ -12,6 +12,8 @@ $GLOBALS['ka4wp_test_actions'] = [];
 $GLOBALS['ka4wp_test_http_handler'] = null;
 $GLOBALS['ka4wp_test_http_response'] = null;
 $GLOBALS['ka4wp_test_terms'] = [];
+$GLOBALS['ka4wp_test_term_meta'] = [];
+$GLOBALS['ka4wp_test_images'] = [];
 $GLOBALS['ka4wp_test_current_screen'] = null;
 
 class WP_Error
@@ -68,6 +70,51 @@ class KA4WP
 function __($text, $domain = null)
 {
 	return $text;
+}
+
+function admin_url($path) { return 'https://example.test/wp-admin/' . $path; }
+
+function current_user_can($capability)
+{
+	return $GLOBALS['ka4wp_test_can_manage'] ?? false;
+}
+
+function esc_html__($text, $domain = null)
+{
+	return esc_html($text);
+}
+
+function sanitize_text_field($value) { return (string) $value; }
+function current_time($type) { return 123456; }
+function wp_insert_term($name, $taxonomy, $args = [])
+{
+	if ($name === 'fail') {
+		return new WP_Error('insert_failed', 'Failed');
+	}
+	return ['term_id' => ++$GLOBALS['ka4wp_test_next_term_id']];
+}
+function wp_update_term($id, $taxonomy, $args) { return ['term_id' => $id]; }
+function update_term_meta($id, $key, $value)
+{
+	if (!empty($GLOBALS['ka4wp_test_fail_meta']) && $key === 'enabled') {
+		return false;
+	}
+	$GLOBALS['ka4wp_test_term_meta'][$id][$key] = [(string) $value];
+	return true;
+}
+function delete_term_meta($id, $key)
+{
+	unset($GLOBALS['ka4wp_test_term_meta'][$id][$key]);
+	return true;
+}
+function metadata_exists($type, $id, $key)
+{
+	return isset($GLOBALS['ka4wp_test_term_meta'][$id][$key]);
+}
+function wp_delete_term($id, $taxonomy)
+{
+	$GLOBALS['ka4wp_test_deleted_terms'][] = $id;
+	return true;
 }
 
 function get_option($name, $default = false)
@@ -208,7 +255,45 @@ function shortcode_atts($pairs, $atts, $shortcode = '')
 
 function get_terms($args = [])
 {
+	$GLOBALS['ka4wp_test_terms_query'] = $args;
+	if (isset($GLOBALS['ka4wp_test_terms_handler'])) {
+		return call_user_func($GLOBALS['ka4wp_test_terms_handler'], $args);
+	}
 	return $GLOBALS['ka4wp_test_terms'];
+}
+
+function get_term_meta($termId, $key = '', $single = false)
+{
+	$values = $GLOBALS['ka4wp_test_term_meta'][$termId] ?? [];
+	if ($key === '') {
+		return $values;
+	}
+	return $single ? ($values[$key][0] ?? '') : ($values[$key] ?? []);
+}
+
+function wp_get_attachment_image_url($attachmentId, $size)
+{
+	return $GLOBALS['ka4wp_test_images'][$attachmentId] ?? false;
+}
+
+function esc_html($value)
+{
+	return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
+
+function esc_attr($value)
+{
+	return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
+
+function esc_url($value)
+{
+	return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
+
+function esc_html_e($text, $domain = null)
+{
+	echo esc_html($text);
 }
 
 function get_current_screen()
@@ -217,6 +302,7 @@ function get_current_screen()
 }
 
 require_once dirname(__DIR__) . '/includes/Adapters/AdapterInterface.php';
+require_once dirname(__DIR__) . '/includes/SyncLog.php';
 require_once dirname(__DIR__) . '/includes/Adapters/AbstractAdapter.php';
 require_once dirname(__DIR__) . '/includes/Adapters/AdapterRegistry.php';
 require_once dirname(__DIR__) . '/includes/Adapters/WunschEventsAdapter.php';

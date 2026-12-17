@@ -131,6 +131,7 @@ class KA4WP {
 		 * side of the site.
 		 */
 		require_once plugin_dir_path( dirname( __FILE__ ) ) . 'public/class-ka4wp-public.php';
+		require_once plugin_dir_path( dirname( __FILE__ ) ) . 'public/class-ka4wp-page-builders.php';
 
 		$this->loader = new KA4WP_Loader();
 	}
@@ -176,6 +177,12 @@ class KA4WP {
 		$this->loader->add_action('init', $plugin_admin,'ka4wp_register_impartingareas_taxonomy', 15);
 		$this->loader->add_action('init', $plugin_admin,'ka4wp_register_partners_taxonomy', 15);
 		$this->loader->add_action('admin_init', $plugin_admin,'ka4wp_register_settings');
+		$this->loader->add_action('init', $plugin_admin, 'ka4wp_log_install', 5);
+		$this->loader->add_action('init', $plugin_admin, 'ka4wp_log_schedule');
+		$this->loader->add_action('ka4wp_log_cleanup', $plugin_admin, 'ka4wp_log_cleanup');
+		$this->loader->add_action('admin_post_ka4wp_clear_log', $plugin_admin, 'ka4wp_clear_log');
+		$this->loader->add_action('update_option_ka4wp_log_bodies', $plugin_admin, 'ka4wp_log_body_setting_changed', 10, 2);
+		$this->loader->add_action('add_option_ka4wp_log_bodies', $plugin_admin, 'ka4wp_log_body_setting_added', 10, 2);
 		$this->loader->add_action('wp_connectors_init', $plugin_admin,'ka4wp_connectors_init');
 		$this->loader->add_action('ka4wp/register_adapters', $plugin_admin,'ka4wp_register_core_adapters');
 		$this->loader->add_action('admin_menu', $plugin_admin, 'ka4wp_register_submenu', 90);
@@ -224,10 +231,14 @@ class KA4WP {
 	private function define_public_hooks() {
 
 		$plugin_public = new KA4WP_Public( $this->get_ka4wp(), $this->get_version() );
+		$page_builders = new KA4WP_Page_Builders( $plugin_public );
 
 		$this->loader->add_action('wp_enqueue_scripts', $plugin_public, 'enqueue_styles');
 		$this->loader->add_action('wp_enqueue_scripts', $plugin_public, 'enqueue_scripts');
+		$this->loader->add_action('vc_before_init', $page_builders, 'register_wpbakery');
+		$this->loader->add_action('elementor/widgets/register', $page_builders, 'register_elementor');
 		add_shortcode( 'ka4wp_partners', [$plugin_public, 'ka4wp_load_shortcode_partners'] );
+		add_shortcode( 'ka4wp_partners_builder', [$page_builders, 'render_wpbakery'] );
 	}
 
 	/**
